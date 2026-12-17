@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>isdevicefine?</title>
+</head>
+<body>
+  <h1>isdevicefine?</h1>
+  <pre id="out"></pre>
+  <script>
+    const outEl = document.getElementById("out");
+
+    const report = {
+      errors: [],
+      userAgent: navigator.userAgent,
+      platform: navigator.platform,
+      languages: navigator.languages,
+      cookieEnabled: navigator.cookieEnabled,
+      doNotTrack: navigator.doNotTrack,
+      maxTouchPoints: navigator.maxTouchPoints,
+      cores: navigator.hardwareConcurrency ?? null,
+      memoryGB: navigator.deviceMemory ?? null,
+      screen: `${screen.width}x${screen.height}`,
+      availScreen: `${screen.availWidth}x${screen.availHeight}`,
+      devicePixelRatio: window.devicePixelRatio,
+      colorDepth: screen.colorDepth,
+      viewport: `${innerWidth}x${innerHeight}`,
+      outerWindow: `${outerWidth}x${outerHeight}`,
+      online: navigator.onLine,
+      timeZone: null,
+      locale: null,
+      network: null,
+      battery: null,
+      storageEstimate: null,
+      gpu: null,
+      userAgentData: null,
+      permissions: {},
+      geolocation: null,
+      mediaDevices: null,
+      clipboardText: null
+    };
+
+    function render() {
+      outEl.textContent = JSON.stringify(report, null, 2);
+    }
+
+    try {
+      const tz = Intl.DateTimeFormat().resolvedOptions();
+      report.timeZone = tz.timeZone;
+      report.locale = tz.locale;
+    } catch (e) {
+      report.errors.push(`tz: ${e.message}`);
+    }
+
+    try {
+      const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+      if (conn) {
+        report.network = {
+          effectiveType: conn.effectiveType ?? null,
+          downlinkMbps: conn.downlink ?? null,
+          rttMs: conn.rtt ?? null,
+          saveData: conn.saveData ?? null
+        };
+      }
+    } catch (e) {
+      report.errors.push(`network: ${e.message}`);
+    }
+
+    try {
+      const canvas = document.createElement("canvas");
+      const gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
+      if (gl) {
+        const debugInfo = gl.getExtension("WEBGL_debug_renderer_info");
+        report.gpu = debugInfo
+          ? {
+              vendor: gl.getParameter(debugInfo.UNMASKED_VENDOR_WEBGL),
+              renderer: gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL)
+            }
+          : { webgl: true, unmaskedDebugInfo: "unavailable" };
+      }
+    } catch (e) {
+      report.gpu = { error: e.message };
+    }
+
+    // Immediate first render so output is never empty
+    render();
+
+    (async () => {
+      if (typeof navigator.getBattery === "function") {
+        try {
+          const b = await navigator.getBattery();
+          report.battery = {
+            charging: b.charging,
+            levelPercent: Math.round(b.level * 100),
+            chargingTimeSec: b.chargingTime,
+            dischargingTimeSec: b.dischargingTime
+          };
+          render();
+        } catch (err) {
+          report.battery = { error: err.message };
+          render();
+        }
+      }
+
+      if (navigator.storage && typeof navigator.storage.estimate === "function") {
+        try {
+          const est = await navigator.storage.estimate();
+          report.storageEstimate = {
+            quotaMB: est.quota ? Math.round(est.quota / (1024 * 1024)) : null,
+            usageMB: est.usage ? Math.round(est.usage / (1024 * 1024)) : null
+          };
+          render();
+        } catch (err) {
+          report.storageEstimate = { error: err.message };
+          render();
+        }
+      }
+
+      if (navigator.userAgentData && typeof navigator.userAgentData.getHighEntropyValues === "function") {
+        try {
+          report.userAgentData = await navigator.userAgentData.getHighEntropyValues([
+            "architecture",
+            "bitness",
+            "model",
+            "platformVersion",
+            "fullVersionList"
+          ]);
+          render();
+        } catch (err) {
+          report.userAgentData = { error: err.message };
+          render();
+        }
+      }
+
+      if (navigator.permissions && typeof navigator.permissions.query === "function") {
+        const names = [
+          "geolocation",
+          "notifications",
+          "camera",
+          "microphone",
+          "clipboard-read",
+          "clipboard-write",
+          "persistent-storage"
+        ];
+        for (const name of names) {
+          try {
+            const status = await navigator.permissions.query({ name });
+            report.permissions[name] = status.state;
+          } catch (err) {
+            report.permissions[name] = `unsupported (${err.message})`;
+          }
+        }
+        render();
+      }
+
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            report.geolocation = {
+              latitude: pos.coords.latitude,
+              longitude: pos.coords.longitude,
+              accuracyMeters: pos.coords.accuracy,
+              altitude: pos.coords.altitude,
+              speed: pos.coords.speed
+            };
+            render();
+          },
+          (err) => {
+            report.geolocation = { error: err.message };
+            render();
+          },
+          { enableHighAccuracy: true, timeout: 10000 }
+        );
+      }
+
+      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          stream.getTracks().forEach((t) => t.stop());
+          report.mediaDevices = devices.map((d) => ({
+            kind: d.kind,
+            label: d.label || "(hidden)"
+          }));
+          render();
+        } catch (err) {
+          report.mediaDevices = { error: err.message };
+          render();
+        }
+      }
+
+      if (navigator.clipboard && typeof navigator.clipboard.readText === "function") {
+        try {
+          report.clipboardText = await navigator.clipboard.readText();
+          render();
+        } catch (err) {
+          report.clipboardText = { error: err.message };
+          render();
+        }
+      }
+    })();
+  </script>
+</body>
+</html>
