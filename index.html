@@ -11,28 +11,97 @@
 
     const report = {
       errors: [],
-      userAgent: navigator.userAgent,
-      platform: navigator.platform,
-      languages: navigator.languages,
-      cookieEnabled: navigator.cookieEnabled,
-      doNotTrack: navigator.doNotTrack,
-      maxTouchPoints: navigator.maxTouchPoints,
-      cores: navigator.hardwareConcurrency ?? null,
-      memoryGB: navigator.deviceMemory ?? null,
-      screen: `${screen.width}x${screen.height}`,
-      availScreen: `${screen.availWidth}x${screen.availHeight}`,
-      devicePixelRatio: window.devicePixelRatio,
-      colorDepth: screen.colorDepth,
-      viewport: `${innerWidth}x${innerHeight}`,
-      outerWindow: `${outerWidth}x${outerHeight}`,
-      online: navigator.onLine,
-      timeZone: null,
-      locale: null,
+      page: {
+        url: location.href,
+        protocol: location.protocol,
+        isSecureContext: window.isSecureContext,
+        crossOriginIsolated: window.crossOriginIsolated,
+        referrer: document.referrer || null,
+        historyLength: history.length,
+        visibilityState: document.visibilityState
+      },
+      jsAndRuntime: {
+        userAgent: navigator.userAgent,
+        platform: navigator.platform,
+        vendor: navigator.vendor,
+        appName: navigator.appName,
+        appVersion: navigator.appVersion,
+        product: navigator.product,
+        productSub: navigator.productSub,
+        languages: navigator.languages,
+        cookieEnabled: navigator.cookieEnabled,
+        doNotTrack: navigator.doNotTrack,
+        pdfViewerEnabled: navigator.pdfViewerEnabled ?? null,
+        webdriver: navigator.webdriver ?? null,
+        online: navigator.onLine,
+        memory: null,
+        timing: null,
+        features: {
+          WebAssembly: typeof WebAssembly !== "undefined",
+          SharedArrayBuffer: typeof SharedArrayBuffer !== "undefined",
+          BigInt: typeof BigInt !== "undefined",
+          ServiceWorker: "serviceWorker" in navigator,
+          WebGL: !!document.createElement("canvas").getContext("webgl"),
+          WebGL2: !!document.createElement("canvas").getContext("webgl2"),
+          WebGPU: "gpu" in navigator,
+          WebRTC: "RTCPeerConnection" in window,
+          WebUSB: "usb" in navigator,
+          WebHID: "hid" in navigator,
+          WebSerial: "serial" in navigator,
+          WebBluetooth: "bluetooth" in navigator,
+          WebMIDI: "requestMIDIAccess" in navigator,
+          GamepadAPI: "getGamepads" in navigator,
+          IndexedDB: "indexedDB" in window,
+          localStorage: "localStorage" in window,
+          sessionStorage: "sessionStorage" in window,
+          CryptoSubtle: !!(window.crypto && crypto.subtle),
+          Notifications: "Notification" in window,
+          Clipboard: "clipboard" in navigator,
+          Geolocation: "geolocation" in navigator,
+          BatteryAPI: typeof navigator.getBattery === "function",
+          UserAgentData: "userAgentData" in navigator
+        }
+      },
+      hardware: {
+        cores: navigator.hardwareConcurrency ?? null,
+        memoryGB: navigator.deviceMemory ?? null,
+        maxTouchPoints: navigator.maxTouchPoints ?? null,
+        gpuWebGL: null,
+        gpuWebGPU: null,
+        audio: null,
+        gamepads: []
+      },
+      display: {
+        screen: `${screen.width}x${screen.height}`,
+        availScreen: `${screen.availWidth}x${screen.availHeight}`,
+        viewport: `${innerWidth}x${innerHeight}`,
+        outerWindow: `${outerWidth}x${outerHeight}`,
+        devicePixelRatio: window.devicePixelRatio,
+        colorDepth: screen.colorDepth,
+        pixelDepth: screen.pixelDepth,
+        orientation: screen.orientation
+          ? { type: screen.orientation.type, angle: screen.orientation.angle }
+          : null,
+        preferences: {
+          darkMode: matchMedia("(prefers-color-scheme: dark)").matches,
+          reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
+          coarsePointer: matchMedia("(pointer: coarse)").matches,
+          hover: matchMedia("(hover: hover)").matches,
+          p3Gamut: matchMedia("(color-gamut: p3)").matches,
+          hdr: matchMedia("(dynamic-range: high)").matches
+        }
+      },
+      localeAndTime: null,
       network: null,
       battery: null,
       storageEstimate: null,
-      gpu: null,
       userAgentData: null,
+      usb: null,
+      hid: null,
+      serial: null,
+      bluetooth: null,
+      midi: null,
+      keyboardLayout: null,
       permissions: {},
       geolocation: null,
       mediaDevices: null,
@@ -43,18 +112,54 @@
       outEl.textContent = JSON.stringify(report, null, 2);
     }
 
+    // JS memory (Chromium)
     try {
-      const tz = Intl.DateTimeFormat().resolvedOptions();
-      report.timeZone = tz.timeZone;
-      report.locale = tz.locale;
+      if (performance && performance.memory) {
+        const m = performance.memory;
+        report.jsAndRuntime.memory = {
+          usedJSHeapMB: +(m.usedJSHeapSize / 1048576).toFixed(2),
+          totalJSHeapMB: +(m.totalJSHeapSize / 1048576).toFixed(2),
+          jsHeapLimitMB: +(m.jsHeapSizeLimit / 1048576).toFixed(2)
+        };
+      }
     } catch (e) {
-      report.errors.push(`tz: ${e.message}`);
+      report.errors.push(`jsMemory: ${e.message}`);
     }
 
+    // Performance timing
+    try {
+      const nav = performance.getEntriesByType("navigation")[0];
+      report.jsAndRuntime.timing = {
+        timeOrigin: new Date(performance.timeOrigin).toISOString(),
+        nowMs: +performance.now().toFixed(2),
+        navigationType: nav ? nav.type : null,
+        domContentLoadedMs: nav ? +nav.domContentLoadedEventEnd.toFixed(2) : null,
+        loadMs: nav ? +nav.loadEventEnd.toFixed(2) : null
+      };
+    } catch (e) {
+      report.errors.push(`timing: ${e.message}`);
+    }
+
+    // Locale & timezone
+    try {
+      const tz = Intl.DateTimeFormat().resolvedOptions();
+      report.localeAndTime = {
+        timeZone: tz.timeZone,
+        locale: tz.locale,
+        calendar: tz.calendar,
+        numberingSystem: tz.numberingSystem,
+        timezoneOffsetMinutes: new Date().getTimezoneOffset()
+      };
+    } catch (e) {
+      report.errors.push(`intl: ${e.message}`);
+    }
+
+    // Network
     try {
       const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
       if (conn) {
         report.network = {
+          type: conn.type ?? null,
           effectiveType: conn.effectiveType ?? null,
           downlinkMbps: conn.downlink ?? null,
           rttMs: conn.rtt ?? null,
@@ -65,26 +170,85 @@
       report.errors.push(`network: ${e.message}`);
     }
 
+    // WebGL GPU
     try {
       const canvas = document.createElement("canvas");
       const gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
       if (gl) {
         const debugInfo = gl.getExtension("WEBGL_debug_renderer_info");
-        report.gpu = debugInfo
-          ? {
-              vendor: gl.getParameter(debugInfo.UNMASKED_VENDOR_WEBGL),
-              renderer: gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL)
-            }
-          : { webgl: true, unmaskedDebugInfo: "unavailable" };
+        report.hardware.gpuWebGL = {
+          vendor: debugInfo ? gl.getParameter(debugInfo.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR),
+          renderer: debugInfo ? gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
+          version: gl.getParameter(gl.VERSION),
+          shadingLanguageVersion: gl.getParameter(gl.SHADING_LANGUAGE_VERSION),
+          maxTextureSize: gl.getParameter(gl.MAX_TEXTURE_SIZE)
+        };
       }
     } catch (e) {
-      report.gpu = { error: e.message };
+      report.hardware.gpuWebGL = { error: e.message };
     }
 
-    // Immediate first render so output is never empty
+    // AudioContext
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) {
+        const ctx = new AC();
+        report.hardware.audio = {
+          sampleRate: ctx.sampleRate,
+          state: ctx.state,
+          baseLatency: ctx.baseLatency ?? null,
+          maxChannelCount: ctx.destination.maxChannelCount
+        };
+        ctx.close().catch(() => {});
+      }
+    } catch (e) {
+      report.hardware.audio = { error: e.message };
+    }
+
+    // Gamepads
+    try {
+      if (navigator.getGamepads) {
+        report.hardware.gamepads = Array.from(navigator.getGamepads())
+          .filter(Boolean)
+          .map((g) => ({
+            id: g.id,
+            index: g.index,
+            connected: g.connected,
+            buttons: g.buttons.length,
+            axes: g.axes.length
+          }));
+      }
+    } catch (e) {
+      report.errors.push(`gamepads: ${e.message}`);
+    }
+
+    // Immediate first render
     render();
 
     (async () => {
+      // WebGPU
+      if (navigator.gpu) {
+        try {
+          const adapter = await navigator.gpu.requestAdapter();
+          if (adapter) {
+            const info = adapter.info || (adapter.requestAdapterInfo ? await adapter.requestAdapterInfo() : {});
+            report.hardware.gpuWebGPU = {
+              vendor: info.vendor ?? null,
+              architecture: info.architecture ?? null,
+              device: info.device ?? null,
+              description: info.description ?? null
+            };
+          } else {
+            report.hardware.gpuWebGPU = { available: false };
+          }
+          render();
+        } catch (err) {
+          report.hardware.gpuWebGPU = { error: err.message };
+          render();
+        }
+      }
+
+      // Battery
       if (typeof navigator.getBattery === "function") {
         try {
           const b = await navigator.getBattery();
@@ -101,12 +265,13 @@
         }
       }
 
+      // Storage
       if (navigator.storage && typeof navigator.storage.estimate === "function") {
         try {
           const est = await navigator.storage.estimate();
           report.storageEstimate = {
-            quotaMB: est.quota ? Math.round(est.quota / (1024 * 1024)) : null,
-            usageMB: est.usage ? Math.round(est.usage / (1024 * 1024)) : null
+            quotaMB: est.quota ? Math.round(est.quota / 1048576) : null,
+            usageMB: est.usage ? Math.round(est.usage / 1048576) : null
           };
           render();
         } catch (err) {
@@ -115,6 +280,7 @@
         }
       }
 
+      // User-Agent Client Hints
       if (navigator.userAgentData && typeof navigator.userAgentData.getHighEntropyValues === "function") {
         try {
           report.userAgentData = await navigator.userAgentData.getHighEntropyValues([
@@ -122,7 +288,8 @@
             "bitness",
             "model",
             "platformVersion",
-            "fullVersionList"
+            "fullVersionList",
+            "wow64"
           ]);
           render();
         } catch (err) {
@@ -131,6 +298,103 @@
         }
       }
 
+      // WebUSB (paired/authorized devices)
+      if (navigator.usb) {
+        try {
+          const devices = await navigator.usb.getDevices();
+          report.usb = devices.map((d) => ({
+            productName: d.productName,
+            manufacturerName: d.manufacturerName,
+            serialNumber: d.serialNumber,
+            vendorId: "0x" + d.vendorId.toString(16).padStart(4, "0"),
+            productId: "0x" + d.productId.toString(16).padStart(4, "0"),
+            usbVersion: `${d.usbVersionMajor}.${d.usbVersionMinor}.${d.usbVersionSubminor}`,
+            deviceClass: d.deviceClass,
+            opened: d.opened
+          }));
+          render();
+        } catch (err) {
+          report.usb = { error: err.message };
+          render();
+        }
+      }
+
+      // WebHID (paired/authorized devices)
+      if (navigator.hid) {
+        try {
+          const devices = await navigator.hid.getDevices();
+          report.hid = devices.map((d) => ({
+            productName: d.productName,
+            vendorId: "0x" + d.vendorId.toString(16).padStart(4, "0"),
+            productId: "0x" + d.productId.toString(16).padStart(4, "0"),
+            opened: d.opened
+          }));
+          render();
+        } catch (err) {
+          report.hid = { error: err.message };
+          render();
+        }
+      }
+
+      // WebSerial (paired/authorized ports)
+      if (navigator.serial) {
+        try {
+          const ports = await navigator.serial.getPorts();
+          report.serial = ports.map((p) => p.getInfo());
+          render();
+        } catch (err) {
+          report.serial = { error: err.message };
+          render();
+        }
+      }
+
+      // WebBluetooth (paired/authorized devices)
+      if (navigator.bluetooth && navigator.bluetooth.getDevices) {
+        try {
+          const devices = await navigator.bluetooth.getDevices();
+          report.bluetooth = devices.map((d) => ({ id: d.id, name: d.name }));
+          render();
+        } catch (err) {
+          report.bluetooth = { error: err.message };
+          render();
+        }
+      }
+
+      // WebMIDI
+      if (navigator.requestMIDIAccess) {
+        try {
+          const midi = await navigator.requestMIDIAccess();
+          report.midi = {
+            inputs: Array.from(midi.inputs.values()).map((i) => i.name),
+            outputs: Array.from(midi.outputs.values()).map((o) => o.name)
+          };
+          render();
+        } catch (err) {
+          report.midi = { error: err.message };
+          render();
+        }
+      }
+
+      // Keyboard layout map
+      if (navigator.keyboard && navigator.keyboard.getLayoutMap) {
+        try {
+          const map = await navigator.keyboard.getLayoutMap();
+          report.keyboardLayout = {
+            KeyQ: map.get("KeyQ"),
+            KeyW: map.get("KeyW"),
+            KeyA: map.get("KeyA"),
+            KeyZ: map.get("KeyZ"),
+            Semicolon: map.get("Semicolon"),
+            BracketLeft: map.get("BracketLeft")
+          };
+          render();
+        } catch (err) {
+          report.keyboardLayout = { error: err.message };
+          render();
+        }
+      }
+
+      // Permissions
       if (navigator.permissions && typeof navigator.permissions.query === "function") {
         const names = [
           "geolocation",
@@ -139,7 +403,8 @@
           "microphone",
           "clipboard-read",
           "clipboard-write",
-          "persistent-storage"
+          "persistent-storage",
+          "midi"
         ];
         for (const name of names) {
           try {
@@ -152,6 +417,7 @@
         render();
       }
 
+      // Geolocation
       if (navigator.geolocation) {
         navigator.geolocation.getCurrentPosition(
           (pos) => {
@@ -172,6 +438,7 @@
         );
       }
 
+      // Camera & Mic device labels
       if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
         try {
           const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
@@ -188,6 +455,7 @@
         }
       }
 
+      // Clipboard
       if (navigator.clipboard && typeof navigator.clipboard.readText === "function") {
         try {
           report.clipboardText = await navigator.clipboard.readText();
